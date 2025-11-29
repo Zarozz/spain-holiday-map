@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Spain Road Trip — Tom Denson</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous" />
+  <style>
+    html, body, #map { height: 100%; margin: 0; }
+    .legend { background: white; padding: 8px 10px; line-height: 1.4; box-shadow: 0 0 6px rgba(0,0,0,0.2); border-radius: 6px; font-family: system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", Arial, sans-serif; font-size: 13px; }
+    .legend .swatch { display:inline-block; width:18px; height:4px; margin-right:6px; vertical-align:middle; }
+    .number-badge { border: 2px solid #1f78b4; color: #1f78b4; font-weight: 700; border-radius: 16px; width: 32px; height: 32px; text-align:center; line-height: 28px; background: transparent; box-shadow: none; }
+    .peak-badge { background: #9c2f2f; color: #fff; font-weight: 700; border-radius: 14px; width: 28px; height: 28px; text-align:center; line-height: 24px; box-shadow: 0 0 6px rgba(0,0,0,0.25); }
+    .stop-title { font-weight: 600; }
+    .footer { position: absolute; left: 10px; bottom: 10px; background: rgba(255,255,255,0.9); padding: 6px 10px; border-radius: 6px; font-size: 12px; }
+    .name-label { font-weight: 700; color: #111; text-shadow: 0 1px 2px rgba(255,255,255,0.8), 0 0 4px rgba(255,255,255,0.8); }
+    .emoji { font-size: 18px; }
+    .icon-gap { margin-left: 6px; }
+    body.viewer-open { overflow: hidden; }
+    .photo-viewer { position: fixed; inset: 0; background: rgba(0,0,0,0.85); display: none; align-items: center; justify-content: center; z-index: 1000; padding: 20px; }
+    .photo-viewer.visible { display: flex; }
+    .viewer-inner { background: #101010; color: #f5f5f5; border-radius: 12px; width: min(100%, 1200px); max-height: 96vh; display: flex; flex-direction: column; padding: 12px 16px 18px; box-shadow: 0 12px 30px rgba(0,0,0,0.6); }
+    .viewer-title { font-size: 18px; font-weight: 600; margin-bottom: 12px; }
+    .viewer-main { display: flex; align-items: center; justify-content: center; gap: 10px; }
+    .viewer-main img { max-height: 85vh; max-width: 92vw; width: auto; object-fit: contain; border-radius: 10px; background: #000; cursor: pointer; }
+    .viewer-nav { background: rgba(255,255,255,0.15); color: #fff; border: 1px solid rgba(255,255,255,0.3); width: 38px; height: 38px; border-radius: 50%; font-size: 18px; cursor: pointer; }
+    .viewer-nav:disabled { opacity: 0.35; cursor: default; }
+    .viewer-caption { margin-top: 10px; font-size: 14px; color: #d0d0d0; min-height: 20px; }
+    .viewer-thumbs { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 6px; overflow-y: auto; max-height: 20vh; }
+    .viewer-thumbs button { width: 64px; height: 48px; background-size: cover; background-position: center; border: 2px solid transparent; border-radius: 6px; cursor: pointer; }
+    .viewer-thumbs button.active { border-color: #2fa8ff; }
+    .viewer-close { align-self: flex-end; background: transparent; border: none; color: #f5f5f5; font-size: 26px; cursor: pointer; margin-bottom: 6px; }
+    .viewer-empty { font-size: 14px; color: #c3c3c3; text-align: center; padding: 20px; border: 1px dashed rgba(255,255,255,0.25); border-radius: 8px; margin-top: 12px; }
+    .photo-viewer[data-empty="false"] .viewer-empty { display: none; }
+    .photo-viewer[data-empty="true"] .viewer-main,
+    .photo-viewer[data-empty="true"] .viewer-caption,
+    .photo-viewer[data-empty="true"] .viewer-thumbs { display: none; }
+    .stop-label { pointer-events: auto; cursor: pointer; }
+    @media (max-width: 768px) {
+      .viewer-inner { width: 100%; height: 100%; border-radius: 0; }
+      .viewer-main { flex-direction: column; }
+      .viewer-main img { max-width: 100%; width: 100%; max-height: 70vh; }
+      .viewer-nav { width: 36px; height: 36px; }
+    }
+  </style>
+</head>
+<body>
+<div id="map"></div>
+<div class="footer">Tip: Click the numbered markers to see notes and places of interest.</div>
+<div id="photo-viewer" class="photo-viewer" data-empty="true" aria-hidden="true">
+  <div class="viewer-inner">
+    <button id="viewer-close" class="viewer-close" aria-label="Close photo viewer">&times;</button>
+    <div id="viewer-title" class="viewer-title">Photos</div>
+    <div class="viewer-main">
+      <button id="viewer-prev" class="viewer-nav" aria-label="Previous photo">&#10094;</button>
+      <img id="viewer-image" alt="Trip photo" />
+      <button id="viewer-next" class="viewer-nav" aria-label="Next photo">&#10095;</button>
+    </div>
+    <div id="viewer-caption" class="viewer-caption"></div>
+    <div id="viewer-thumbs" class="viewer-thumbs"></div>
+    <div id="viewer-empty" class="viewer-empty">Choose any marker that has photos to see them here.</div>
+  </div>
+</div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+  integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
+<script>
+  // Core stops (updated emojis)
+  const stops = [
+    { id: 1, name: "Madrid (Fly in)", short: "Madrid", coords: [40.416775, -3.70379], icons: ["✈️","🛬"], photos: [] },
+    { id: 2, name: "Salamanca", short: "Salamanca", coords: [40.96882, -5.66388], icons: ["🏛️"], photos: [] },
+    { id: 3, name: "Proaza", short: "Proaza", coords: [43.25178, -6.01633], icons: ["🚴‍♂️","🧗‍♂️","🐻"], photos: [] },
+    { id: 4, name: "Oviedo (⚽ match)", short: "Oviedo", coords: [43.36029, -5.84476], icons: ["⚽"], photos: [] },
+    { id: 5, name: "Las Arenas (Cabrales)", short: "Las Arenas", coords: [43.30390, -4.81530], icons: ["⛰️","🥾"], photos: [] },
+    { id: 6, name: "Fuente Dé", short: "Fuente Dé", coords: [43.14424, -4.81221], icons: ["🚡","⛰️"], photos: [] },
+    { id: 7, name: "San Sebastián (Donostia)", short: "San Sebastián", coords: [43.31283, -1.97499], icons: ["🏖️","🌊","⚽"], photos: [] },
+    { id: 8, name: "Albarracín", short: "Albarracín", coords: [40.40833, -1.43944], icons: ["🧗‍♂️","🥾"], photos: [] }
+  ];
+
+  const STATIC_PHOTO_MANIFEST = {
+    1: [
+      { file: "Spain Highlights/PXL_20251012_081801900.jpg", capturedAt: null, lat: null, lng: null },
+      { file: "Spain Highlights/PXL_20251013_114223414.jpg", capturedAt: null, lat: 40.41473611111111, lng: -3.6923833333333334 }
+    ],
+    2: [
+      { file: "Spain Highlights/PXL_20251013_195002626.jpg", capturedAt: null, lat: 40.965294444444446, lng: -5.663927777777778 },
+      { file: "Spain Highlights/PXL_20251014_104525962.jpg", capturedAt: null, lat: 40.962186111111116, lng: -5.666805555555555 },
+      { file: "Spain Highlights/PXL_20251014_120933261.MP.jpg", capturedAt: null, lat: 40.96302222222222, lng: -5.667430555555556 }
+    ],
+    3: [
+      { file: "Spain Highlights/PXL_20251015_132954784.jpg", capturedAt: null, lat: 43.045988888888886, lng: -6.018194444444444 },
+      { file: "Spain Highlights/PXL_20251016_072844799.MP.jpg", capturedAt: null, lat: 43.13353055555555, lng: -6.076036111111111 },
+      { file: "Spain Highlights/PXL_20251016_133632914.jpg", capturedAt: null, lat: 43.20596666666667, lng: -6.017947222222222 },
+      { file: "Spain Highlights/PXL_20251016_170537227.MP~2.jpg", capturedAt: null, lat: 43.25743888888889, lng: -6.011619444444444 },
+      { file: "Spain Highlights/PXL_20251016_173715880.MP.jpg", capturedAt: null, lat: 43.2598, lng: -6.009975 },
+      { file: "Spain Highlights/PXL_20251017_090606604.jpg", capturedAt: null, lat: 43.233897222222225, lng: -6.032816666666666 }
+    ],
+    4: [
+      { file: "Spain Highlights/PXL_20251017_185004761.jpg", capturedAt: null, lat: 43.35990833333334, lng: -5.871144444444445 }
+    ],
+    5: [
+      { file: "Spain Highlights/PXL_20251019_085719973.jpg", capturedAt: null, lat: 43.254425, lng: -4.837011111111111 },
+      { file: "Spain Highlights/PXL_20251019_094304049.jpg", capturedAt: null, lat: 43.25206111111111, lng: -4.856913888888888 },
+      { file: "Spain Highlights/PXL_20251019_103126231.jpg", capturedAt: null, lat: 43.25597222222222, lng: -4.8361527777777775 },
+      { file: "Spain Highlights/PXL_20251019_123442764.jpg", capturedAt: null, lat: 43.232755555555556, lng: -4.745430555555556 },
+      { file: "Spain Highlights/PXL_20251019_135736746.jpg", capturedAt: null, lat: 43.23343333333334, lng: -4.750080555555556 },
+      { file: "Spain Highlights/PXL_20251019_135858702.jpg", capturedAt: null, lat: 43.23336666666667, lng: -4.749730555555556 }
+    ],
+    6: [
+      { file: "Spain Highlights/PXL_20251020_082833132.jpg", capturedAt: null, lat: 43.14396111111111, lng: -4.811761111111111 },
+      { file: "Spain Highlights/PXL_20251020_084107433~2.jpg", capturedAt: null, lat: 43.153575, lng: -4.805755555555556 },
+      { file: "Spain Highlights/PXL_20251020_090459294.jpg", capturedAt: null, lat: 43.16063611111111, lng: -4.805919444444444 },
+      { file: "Spain Highlights/PXL_20251020_125827420.jpg", capturedAt: null, lat: 43.15427777777778, lng: -4.8061444444444446 },
+      { file: "Spain Highlights/PXL_20251021_085823771.jpg", capturedAt: null, lat: 43.14505833333333, lng: -4.810286111111111 }
+    ],
+    7: [
+      { file: "Spain Highlights/PXL_20251022_115949341.jpg", capturedAt: null, lat: 43.323997222222225, lng: -1.9916805555555557 },
+      { file: "Spain Highlights/PXL_20251022_123637916.jpg", capturedAt: null, lat: 43.32353888888889, lng: -1.9865777777777778 },
+      { file: "Spain Highlights/PXL_20251023_174424466.MP.jpg", capturedAt: null, lat: 43.32355555555556, lng: -1.9774944444444447 },
+      { file: "Spain Highlights/PXL_20251024_132042692.jpg", capturedAt: null, lat: 43.319944444444445, lng: -1.985 },
+      { file: "Spain Highlights/PXL_20251024_183742767.jpg", capturedAt: null, lat: 43.301649999999995, lng: -1.9743861111111112 }
+    ],
+    8: [
+      { file: "Spain Highlights/PXL_20251026_110938611.jpg", capturedAt: null, lat: 40.406908333333334, lng: -1.4442305555555555 },
+      { file: "Spain Highlights/PXL_20251026_115108279.jpg", capturedAt: null, lat: 40.390052777777775, lng: -1.4115694444444444 },
+      { file: "Spain Highlights/PXL_20251026_115938256.MP.jpg", capturedAt: null, lat: 40.38956944444445, lng: -1.4098138888888887 },
+      { file: "Spain Highlights/PXL_20251027_095325233.MP.jpg", capturedAt: null, lat: 40.3898, lng: -1.4103333333333332 },
+      { file: "Spain Highlights/PXL_20251027_121923639.MP.jpg", capturedAt: null, lat: 40.38961666666667, lng: -1.4098 },
+      { file: "Spain Highlights/PXL_20251028_103248376.MP.jpg", capturedAt: null, lat: 40.385419444444445, lng: -1.40095 },
+      { file: "Spain Highlights/PXL_20251030_112918560.jpg", capturedAt: null, lat: 40.40946944444444, lng: -1.4426555555555556 },
+      { file: "Spain Highlights/PXL_20251031_121529326~2.jpg", capturedAt: null, lat: 40.38794444444444, lng: -1.407786111111111 },
+      { file: "Spain Highlights/PXL_20251101_115451784.jpg", capturedAt: null, lat: 40.40785555555556, lng: -1.443675 },
+      { file: "Spain Highlights/PXL_20251101_121641895.MP.jpg", capturedAt: null, lat: 40.40815555555555, lng: -1.4433361111111112 },
+      { file: "Spain Highlights/PXL_20251101_124509722.jpg", capturedAt: null, lat: 40.407713888888885, lng: -1.4446583333333334 },
+      { file: "Spain Highlights/PXL_20251104_091117655.jpg", capturedAt: null, lat: 40.622508333333336, lng: -1.2970777777777776 },
+      { file: "Spain Highlights/PXL_20251104_102900060.MP.jpg", capturedAt: null, lat: 40.59594166666667, lng: -1.203625 },
+      { file: "Spain Highlights/PXL_20251104_103357930.jpg", capturedAt: null, lat: 40.59589722222223, lng: -1.2034638888888889 },
+      { file: "Spain Highlights/PXL_20251105_132027374.jpg", capturedAt: null, lat: 40.399744444444444, lng: -1.4197611111111113 },
+      { file: "Spain Highlights/PXL_20251105_132100271.MP.jpg", capturedAt: null, lat: 40.399744444444444, lng: -1.4197611111111113 },
+      { file: "Spain Highlights/PXL_20251105_132302209.jpg", capturedAt: null, lat: 40.399741666666664, lng: -1.4197583333333335 },
+      { file: "Spain Highlights/PXL_20251105_140125582.jpg", capturedAt: null, lat: 40.39708611111111, lng: -1.4162722222222222 },
+      { file: "Spain Highlights/PXL_20251105_165603076.MP.jpg", capturedAt: null, lat: 40.40714444444444, lng: -1.4366666666666668 }
+    ],
+    castellon: [
+      { file: "Spain Highlights/PXL_20251103_134015895.jpg", capturedAt: null, lat: 39.99210277777778, lng: 0.028208333333333332 },
+      { file: "Spain Highlights/PXL_20251103_142139125.MP.jpg", capturedAt: null, lat: 39.992305555555554, lng: 0.026722222222222224 }
+    ],
+    una: [
+      { file: "Spain Highlights/PXL_20251102_134937407.jpg", capturedAt: null, lat: 40.23388611111111, lng: -1.9601722222222222 },
+      { file: "Spain Highlights/PXL_20251102_140011392.jpg", capturedAt: null, lat: 40.23045277777778, lng: -1.9625694444444444 }
+    ],
+    horcados: [
+      { file: "Spain Highlights/PXL_20251020_112229218.jpg", capturedAt: null, lat: 43.178844444444444, lng: -4.829744444444445 },
+      { file: "Spain Highlights/PXL_20251020_112318794.jpg", capturedAt: null, lat: 43.179005555555555, lng: -4.829816666666667 }
+    ]
+  };
+
+
+  const photoTargets = [];
+  const pointLookup = new Map();
+  const registerPoint = (point) => {
+    photoTargets.push(point);
+    pointLookup.set(point.id, point);
+    return point;
+  };
+  stops.forEach(registerPoint);
+
+  const buildPopupHtml = (point) => {
+    const emojiHtml = (point.icons || []).map((icon, idx) => `<span class="emoji${idx ? ' icon-gap' : ''}">${icon}</span>`).join('');
+    const photoCount = point.photos.length;
+    let photoLabel = photosProcessingComplete ? 'No photos available yet' : 'Loading photos…';
+    if (photosProcessingComplete && photoCount) {
+      photoLabel = `${photoCount} photo${photoCount === 1 ? '' : 's'}`;
+    }
+    const titlePrefix = typeof point.id === 'number' ? `${point.id}. ` : '';
+    return `
+      <div class="stop-popup">
+        <div class="stop-title">${titlePrefix}${point.name}</div>
+        <div>${emojiHtml}</div>
+        <div style="margin-top:6px; font-size:12px; color:#333;">${photoLabel}</div>
+        <button type="button" class="view-photos-btn" data-stop="${point.id}" onclick="openPhotoViewer('${point.id}')" style="margin-top:8px; padding:4px 10px; border:1px solid #1f78b4; border-radius:4px; background:#fff; color:#1f78b4; font-weight:600; cursor:pointer;">Open photo viewer</button>
+      </div>
+    `;
+  };
+
+  const resolvePointById = (pointId) => pointLookup.get(pointId) || pointLookup.get(Number(pointId));
+
+  const attachTooltipClick = (tooltip, targetId) => {
+    tooltip.on('add', () => {
+      const el = tooltip.getElement();
+      if (!el) { return; }
+      el.setAttribute('role', 'button');
+      el.setAttribute('tabindex', '0');
+      const triggerViewer = (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const point = resolvePointById(targetId);
+        if (!point) { return; }
+        if (!photosProcessingComplete || !point.photos.length) { return; }
+        openPhotoViewer(point.id);
+      };
+      el.addEventListener('click', triggerViewer);
+      el.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          triggerViewer(event);
+        }
+      });
+    });
+  };
+
+  const map = L.map('map');
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
+
+  const items = [];
+
+  // Numbered route markers + labels
+  stops.forEach((s) => {
+    const icon = L.divIcon({ className: 'number-badge', html: s.id, iconSize: [32,32], iconAnchor: [16,16] });
+    const emojiHtml = s.icons.map((e,i)=>`<span class="emoji${i? ' icon-gap':''}">${e}</span>`).join('');
+    const m = L.marker(s.coords, { icon }).bindPopup(() => buildPopupHtml(s)).addTo(map);
+    m.on('click', () => {
+      if (photosProcessingComplete && s.photos.length) {
+        openPhotoViewer(s.id);
+      }
+    });
+    items.push(m);
+    s.marker = m;
+    const labelHtml = `<span class="name-label">${s.short} ${emojiHtml}</span>`;
+    const tooltip = L.tooltip({ permanent: true, direction: 'right', offset: [18, -2], opacity: 0.95, className: 'stop-label', interactive: true })
+      .setContent(labelHtml)
+      .setLatLng(s.coords)
+      .addTo(map);
+    attachTooltipClick(tooltip, s.id);
+  });
+
+  // Main route polyline
+  const mainRouteIds = [1,2,3,4,5,6,7,8,1];
+  const mainRouteCoords = mainRouteIds.map(id => stops.find(s => s.id === id).coords);
+  const mainLine = L.polyline(mainRouteCoords, { color: '#1f78b4', weight: 4 }).addTo(map);
+  items.push(mainLine);
+
+  // Castellón beach day marker (Albarracín ↔ Castellón)
+  const alb = stops.find(s => s.id === 8).coords;
+  const castellon = [39.99210277777778, 0.028208333333333332];
+  const castellonPoint = registerPoint({ id: 'castellon', name: 'Castellón de la Plana (Beach day)', short: 'Castellón beach', coords: castellon, icons: ['🏖️','☀️'], photos: [] });
+  const castellonMarker = L.marker(castellon).bindPopup(() => buildPopupHtml(castellonPoint)).addTo(map);
+  castellonMarker.on('click', () => {
+    if (photosProcessingComplete && castellonPoint.photos.length) {
+      openPhotoViewer(castellonPoint.id);
+    }
+  });
+  items.push(castellonMarker);
+  castellonPoint.marker = castellonMarker;
+  const dayTripBeach = L.polyline([alb, castellon, alb], { color: '#ff7f00', weight: 4, dashArray: '6,6' }).addTo(map);
+  items.push(dayTripBeach);
+
+  // Uña: show just emojis (🥾 + 🦅) at location, add dashed route Albarracín ↔ Uña
+  const una = [40.2260, -1.9723]; // Wikipedia coordinates for Uña
+  const unaPoint = registerPoint({ id: 'una', name: 'Uña (Day hike)', short: 'Uña', coords: una, icons: ['🥾','🦅'], photos: [] });
+  const unaMarker = L.marker(una).bindPopup(() => buildPopupHtml(unaPoint)).addTo(map);
+  unaMarker.on('click', () => {
+    if (photosProcessingComplete && unaPoint.photos.length) {
+      openPhotoViewer('una');
+    }
+  });
+  items.push(unaMarker);
+  unaPoint.marker = unaMarker;
+  const dayTrip2 = L.polyline([alb, una, alb], { color: '#ff7f00', weight: 4, dashArray: '6,6' }).addTo(map);
+  items.push(dayTrip2);
+
+  // Torre de los Horcados Rojos (peak climbed)
+  const horcados = [43.17885, -4.82974]; // SummitPost
+  const peakIcon = L.divIcon({ className: 'peak-badge', html: '⛰️', iconSize: [28,28], iconAnchor: [14,14] });
+  const peakPoint = registerPoint({ id: 'horcados', name: 'Torre de los Horcados Rojos', short: 'Horcados Rojos', coords: horcados, icons: ['⛰️'], photos: [] });
+  const peakMarker = L.marker(horcados, { icon: peakIcon }).bindPopup(() => buildPopupHtml(peakPoint)).addTo(map);
+  peakMarker.on('click', () => {
+    if (photosProcessingComplete && peakPoint.photos.length) {
+      openPhotoViewer('horcados');
+    }
+  });
+  items.push(peakMarker);
+  peakPoint.marker = peakMarker;
+
+  const group = L.featureGroup(items);
+  const paddedBounds = group.getBounds().pad(0.23);
+  map.fitBounds(paddedBounds, { padding: [60, 60] });
+
+  const legend = L.control({ position: 'topright' });
+  legend.onAdd = function(map){
+    const div = L.DomUtil.create('div', 'legend');
+    div.innerHTML = `
+      <div><strong>Route legend</strong></div>
+      <div><span class="swatch" style="background:#1f78b4"></span>Main journey</div>
+      <div><span class="swatch" style="background:#ff7f00"></span><span style="border-bottom:2px dashed #ff7f00; display:inline-block; width:18px; margin:0 6px 0 0; vertical-align:middle;"></span>Day trips (Albarracín ↔ Castellón beach, Albarracín ↔ Uña)</div>
+      <div style="margin-top:6px">Labels show town names + activity icons (emoji)</div>
+    `;
+    return div;
+  };
+  legend.addTo(map);
+
+  const viewerEl = document.getElementById('photo-viewer');
+  const viewerTitle = document.getElementById('viewer-title');
+  const viewerImage = document.getElementById('viewer-image');
+  const viewerCaption = document.getElementById('viewer-caption');
+  const viewerThumbs = document.getElementById('viewer-thumbs');
+  const viewerPrev = document.getElementById('viewer-prev');
+  const viewerNext = document.getElementById('viewer-next');
+  const viewerClose = document.getElementById('viewer-close');
+
+  const viewerState = { point: null, index: 0 };
+  let photosProcessingComplete = false;
+
+  const refreshAllPopups = () => {
+    photoTargets.forEach((point) => {
+      if (point.marker && point.marker.getPopup()) {
+        point.marker.setPopupContent(buildPopupHtml(point));
+      }
+    });
+  };
+
+  const buildPhotoCaption = (point, photoEntry, index) => {
+    if (photoEntry.capturedAt) {
+      return `Captured ${photoEntry.capturedAt}`;
+    }
+    return `${point.short || point.name} — ${photoEntry.file.split('/').pop()}`;
+  };
+
+  const hydrateStaticPhotos = (manifestEntries = {}) => {
+    photoTargets.forEach((point) => { point.photos = []; });
+    Object.entries(manifestEntries).forEach(([pointId, entries]) => {
+      const point = resolvePointById(pointId);
+      if (!point) { return; }
+      const pointPhotos = (entries || []).map((entry, index) => ({
+        path: entry.file,
+        url: entry.file,
+        lat: entry.lat ?? null,
+        lng: entry.lng ?? null,
+        capturedAt: entry.capturedAt,
+        caption: buildPhotoCaption(point, entry, index)
+      }));
+      point.photos = pointPhotos;
+    });
+    photosProcessingComplete = true;
+    refreshAllPopups();
+  };
+
+  hydrateStaticPhotos(STATIC_PHOTO_MANIFEST);
+
+  const renderViewer = () => {
+    if (!viewerState.point || !viewerState.point.photos.length) {
+      viewerEl.dataset.empty = 'true';
+      viewerTitle.textContent = viewerState.point ? viewerState.point.name : 'Photos';
+      viewerCaption.textContent = photosProcessingComplete ? 'No photos available for this stop yet.' : 'Loading photos…';
+      viewerThumbs.innerHTML = '';
+      viewerImage.removeAttribute('src');
+      viewerPrev.disabled = true;
+      viewerNext.disabled = true;
+      return;
+    }
+
+    const point = viewerState.point;
+    const photos = point.photos;
+    viewerEl.dataset.empty = 'false';
+    const current = photos[viewerState.index];
+    viewerTitle.textContent = `${point.name} — ${photos.length} photo${photos.length === 1 ? '' : 's'}`;
+    viewerImage.src = current.url;
+    viewerImage.alt = `${point.short || point.name} photo ${viewerState.index + 1}`;
+    viewerCaption.textContent = current.caption || current.path.split('/').pop();
+    viewerPrev.disabled = photos.length === 1;
+    viewerNext.disabled = photos.length === 1;
+    viewerThumbs.innerHTML = '';
+    photos.forEach((photo, idx) => {
+      const btn = document.createElement('button');
+      btn.style.backgroundImage = `url('${photo.url}')`;
+      if (idx === viewerState.index) {
+        btn.classList.add('active');
+      }
+      btn.addEventListener('click', () => {
+        viewerState.index = idx;
+        renderViewer();
+      });
+      viewerThumbs.appendChild(btn);
+    });
+  };
+
+  const changePhoto = (delta) => {
+    if (!viewerState.point || !viewerState.point.photos.length) { return; }
+    const photos = viewerState.point.photos;
+    viewerState.index = (viewerState.index + delta + photos.length) % photos.length;
+    renderViewer();
+  };
+
+  window.openPhotoViewer = (pointId) => {
+    const point = pointLookup.get(pointId) || pointLookup.get(Number(pointId));
+    if (!point) { return; }
+    viewerState.point = point;
+    viewerState.index = 0;
+    document.body.classList.add('viewer-open');
+    viewerEl.classList.add('visible');
+    viewerEl.setAttribute('aria-hidden', 'false');
+    renderViewer();
+  };
+
+  const closeViewer = () => {
+    viewerEl.classList.remove('visible');
+    viewerEl.setAttribute('aria-hidden', 'true');
+    document.body.classList.remove('viewer-open');
+  };
+
+  viewerPrev.addEventListener('click', () => changePhoto(-1));
+  viewerNext.addEventListener('click', () => changePhoto(1));
+  viewerImage.addEventListener('click', () => changePhoto(1));
+  viewerClose.addEventListener('click', closeViewer);
+  viewerEl.addEventListener('click', (event) => {
+    if (event.target === viewerEl) {
+      closeViewer();
+    }
+  });
+  document.addEventListener('keydown', (event) => {
+    if (!viewerEl.classList.contains('visible')) { return; }
+    if (event.key === 'Escape') {
+      closeViewer();
+    }
+    if (event.key === 'ArrowRight') {
+      changePhoto(1);
+    }
+    if (event.key === 'ArrowLeft') {
+      changePhoto(-1);
+    }
+  });
+  </script>
+</body>
+</html>
